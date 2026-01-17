@@ -22,6 +22,48 @@ def write_expense(date, category, description, amount):
             writer.writerow(["Date", "Category", "Description", "Amount"])
         writer.writerow([date, category, description, amount])
 
+def read_all_expenses():
+    if not os.path.exists(CSV_FILE):
+        return []
+
+    expenses = []
+    with open(CSV_FILE, newline="") as file:
+        reader = csv.DictReader(file)
+        for row in reader:
+            row["Date"] = datetime.strptime(row["Date"], "%Y-%m-%d").date()
+            row["Amount"] = float(row["Amount"])
+            expenses.append(row)
+    return expenses
+
+def category_totals(expenses):
+    totals = {}
+    for e in expenses:
+        cat = e["Category"]
+        totals[cat] = totals.get(cat, 0) + e["Amount"]
+    return totals
+
+def monthly_comparison(expenses):
+    today = datetime.now().date()
+
+    this_month_start = today.replace(day=1)
+    last_month_end = this_month_start - timedelta(days=1)
+    last_month_start = last_month_end.replace(day=1)
+
+    this_month = {}
+    last_month = {}
+
+    for e in expenses:
+        day = e["Date"].day
+
+        if this_month_start <= e["Date"] <= today:
+            this_month[day] = this_month.get(day, 0) + e["Amount"]
+
+        elif last_month_start <= e["Date"] <= last_month_end:
+            last_month[day] = last_month.get(day, 0) + e["Amount"]
+
+    return this_month, last_month
+
+
 def get_date_range(option):
     today = datetime.now().date()
     if option == "TODAY":
@@ -77,12 +119,23 @@ def read_expenses_by_date_range(start_date, end_date):
 @app.get("/", response_class=HTMLResponse)
 def index(request: Request, filter: str = "TODAY"):
     start_date, end_date = get_date_range(filter)
+
     expenses = read_expenses_by_date_range(start_date, end_date) if start_date else []
+
+    all_expenses = read_all_expenses()
+    category_data = category_totals(all_expenses)
+    this_month, last_month = monthly_comparison(all_expenses)
+
     return templates.TemplateResponse("index.html", {
         "request": request,
         "expenses": expenses,
-        "selected_filter": filter
+        "selected_filter": filter,
+        "category_labels": list(category_data.keys()),
+        "category_values": list(category_data.values()),
+        "this_month_data": this_month,
+        "last_month_data": last_month
     })
+
 
 @app.post("/add")
 def add_expense(
@@ -92,6 +145,8 @@ def add_expense(
     date: str = Form(None)
 ):
     if not date:
-        date = datetime.now().date()
+        date = datetime.now().date().strftime("%Y-%m-%d")
+
     write_expense(date, category, description, amount)
     return RedirectResponse("/", status_code=303)
+
